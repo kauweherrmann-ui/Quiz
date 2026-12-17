@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spieleabend</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpolygon points=%2220,2 36,11 36,29 20,38 4,29 4,11%22 fill=%22%23b3261e%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+/* Firebase Realtime Database – dieselbe wie beim Quizmaster und beim DnD-Abend. */
+const FIREBASE_DB_URL = "https://wichtel-spiel-default-rtdb.europe-west1.firebasedatabase.app";
+
+/* Die Spiele. Neues Spiel = einfach einen neuen Eintrag ergänzen. */
+const GAMES = [
+  { file: "quizmaster.html", title: "Quizmaster", tag: "Quiz-Show", text: "Buzzer, Fragen-Boards und versteckte Effekte – wer weiß am meisten?", icon: "?", color: "#2563eb", glow: "#2563eb" },
+  { file: "dnd.html", title: "Letzte Zuflucht", tag: "DnD in der Zombieapokalypse", text: "Charakterbögen, 3D-Würfel und ein Spielleiter, der verdeckt würfelt.", icon: "⚄", color: "#16a34a", glow: "#16a34a" },
+];
+</script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#111827;--mut:#6b7280;--line:#e5e7eb;--ok:#16a34a;--bad:#dc2626;font-family:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--ink:#f3f4f6;--mut:#9ca3af;--line:#262a33}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.5}
+main{max-width:960px;margin:0 auto;padding:64px 20px}
+header{margin-bottom:36px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1{font-size:clamp(30px,5vw,40px);font-weight:700;letter-spacing:-.02em;margin:0}
+header p{color:var(--mut);margin:4px 0 0}
+.status{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:6px 14px;background:var(--card);font-size:14px;color:var(--mut)}
+.status i{width:8px;height:8px;border-radius:50%;background:#9ca3af;display:block}
+.status.ok i{background:var(--ok)}
+.status.bad i{background:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px}
+.game{display:flex;flex-direction:column;padding:24px;border-radius:14px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px rgba(0,0,0,.04);transition:transform .15s,box-shadow .15s,border-color .15s;animation:enter .4s ease-out both}
+.game:nth-child(2){animation-delay:.06s}.game:nth-child(3){animation-delay:.12s}
+@keyframes enter{from{opacity:0;transform:translateY(8px)}}
+.game:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.08);border-color:color-mix(in srgb,var(--c) 40%,var(--line))}
+.game:focus-visible{outline:2px solid var(--c);outline-offset:3px}
+.icon{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;font-size:28px;background:color-mix(in srgb,var(--c) 12%,transparent);color:var(--c)}
+.tag{margin-top:18px;font-size:13px;color:var(--mut)}
+.game h2{margin:2px 0 6px;font-size:22px;font-weight:600}
+.game p{margin:0;color:var(--mut)}
+.foot{margin-top:auto;padding-top:20px}
+.rooms{display:none}
+.play{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--c);font-size:15px}
+.game:hover .play{gap:10px}
+.play{transition:gap .15s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Spieleabend</h1><p>Wähle euer Spiel</p></div>
+    <span class="status" id="status" role="status"><i></i><span>Verbinde mit Firebase…</span></span>
+  </header>
+  <section class="grid" id="grid"></section>
+</main>
+<script>
+const grid = document.getElementById('grid');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+for (const g of GAMES) {
+  const a = document.createElement('a');
+  a.className = 'game'; a.href = g.file;
+  a.style.setProperty('--c', g.color); a.style.setProperty('--g', g.glow);
+  a.innerHTML = `<div class="icon">${esc(g.icon)}</div><div class="tag">${esc(g.tag)}</div><h2>${esc(g.title)}</h2><p>${esc(g.text)}</p>
+    <div class="foot"><span class="rooms"></span><span class="play">Spielen <span aria-hidden="true">→</span></span></div>`;
+  grid.append(a);
+}
+
+// Firebase-Verbindung prüfen (liest einen leeren Testknoten, ändert nichts)
+const status = document.getElementById('status');
+async function check() {
+  const t0 = performance.now();
+  try {
+    const r = await fetch(`${FIREBASE_DB_URL}/rooms/__verbindungstest.json`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    await r.json();
+    status.className = 'status ok';
+    status.lastElementChild.textContent = `Mit Firebase verbunden · ${Math.round(performance.now() - t0)} ms`;
+  } catch (e) {
+    status.className = 'status bad';
+    status.lastElementChild.textContent = 'Keine Verbindung zu Firebase – Internet prüfen';
+  }
+}
+check();
+setInterval(check, 30000);
+
+</script>
+</body>
+</html>
